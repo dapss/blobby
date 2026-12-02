@@ -37,7 +37,7 @@ const FORMS := {
 		"art": [
 			" .-\"-. ",
 			"( {l}{m}{r} )",
-			" `---' ",
+			" \\___/ ",
 		],
 		"grow_text": "hatched", "first_words": "...blub?",
 	},
@@ -48,7 +48,7 @@ const FORMS := {
 			"  .-\"\"-.  ",
 			" / {l}  {r} \\ ",
 			"|   {m}{m}   |",
-			" `------' ",
+			" \\______/ ",
 		],
 		"grow_text": "grew into a blobling", "first_words": "i got bigger. look.",
 	},
