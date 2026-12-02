@@ -5,7 +5,7 @@ extends RefCounted
 
 const PATH := "user://blobby_save.json"
 const BACKUP := "user://blobby_save.json.bak"
-const VERSION := 1
+const VERSION := 2
 
 
 static func write(data: Dictionary) -> bool:
@@ -38,9 +38,18 @@ static func read() -> Dictionary:
 # Brings an old save up to VERSION one step at a time.
 static func migrate(d: Dictionary) -> Dictionary:
 	var v := int(d.get("v", 1))
-	# Future steps go here, e.g.:
-	# if v < 2:
-	#     d["room"] = []
-	#     v = 2
+	if v < 2:
+		# The Blobdex moved off the pet so it can outlive it:
+		# ["egg", "blob"] -> {"egg": {"by": name, "day": 1}, ...}
+		var pet: Dictionary = d.get("pet", {})
+		var dex := {}
+		for id in pet.get("dex", []):
+			# Old saves didn't record when; the stage tells us the day it grew.
+			var st: int = Forms.FORMS[id].stage if Forms.FORMS.has(id) else 0
+			var day := int(float(Evolution.STAGE_AT.get(st, 0.0)) / 86400.0) + 1
+			dex[id] = {"by": pet.get("name", "blobby"), "day": day}
+		pet.erase("dex")
+		d["dex"] = dex
+		v = 2
 	d["v"] = v
 	return d

@@ -12,6 +12,7 @@ const STAGE_AT := {                     # age in seconds when each stage starts
 }
 const COUNT_KEYS := ["fed", "played", "patted"]
 const MINUTE_KEYS := ["night_owl", "neglect"]
+const MIN_CARE := 6                     # fewer fed+played+patted than this: no "mostly X"
 
 
 # Grows the pet if it's old enough. Returns the new form id, or "".
@@ -25,8 +26,6 @@ static func check(pet: Pet, at_unix: float) -> String:
 		return ""
 	pet.form = form_id
 	pet.care = Pet.blank_care()
-	if not pet.dex.has(form_id):
-		pet.dex.append(form_id)
 	return form_id
 
 
@@ -35,8 +34,9 @@ static func ratios(care: Dictionary, stage_minutes: float) -> Dictionary:
 	for k in COUNT_KEYS:
 		total += float(care.get(k, 0))
 	var out := {}
+	# Two feeds and nothing else isn't "mostly fed": too little to go on.
 	for k in COUNT_KEYS:
-		out[k] = float(care.get(k, 0)) / maxf(total, 1.0)
+		out[k] = float(care.get(k, 0)) / total if total >= MIN_CARE else 0.0
 	for k in MINUTE_KEYS:
 		out[k] = float(care.get(k, 0.0)) / maxf(stage_minutes, 1.0)
 	return out
@@ -59,7 +59,7 @@ static func pick(pet: Pet, stage: int, stage_minutes: float) -> String:
 			if r.get(k, 0.0) < f.needs[k]:
 				ok = false
 				break
-			score += r[k]
+			score += r[k] / maxf(f.needs[k], 0.001)   # how far past the bar
 		if not ok:
 			continue
 		# Ties go to a per-pet coin flip, so pets raised alike can still differ.

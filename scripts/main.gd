@@ -43,6 +43,10 @@ func _do(id: String) -> void:
 			if pet.asleep: Game.toggle_sleep()
 		"top":
 			_set_on_top(not screen.on_top)
+		"dex":
+			screen.toggle_dex()
+		"copy":
+			Game.share()
 
 
 func _unhandled_key_input(e: InputEvent) -> void:
@@ -51,10 +55,15 @@ func _unhandled_key_input(e: InputEvent) -> void:
 	if screen.edit_key(e):
 		accept_event()
 		return
+	if screen.page == "dex" and _dex_key(e):
+		accept_event()
+		return
 	if e.echo:
 		return
 	var id := ""
 	match e.keycode:
+		KEY_D: id = "dex"
+		KEY_C: id = "copy"
 		KEY_F: id = "feed"
 		KEY_P: id = "play"
 		KEY_A, KEY_SPACE: id = "pat"
@@ -70,6 +79,23 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		screen.flash("sleep" if id == "wake" else id)
 		_do(id)
 	accept_event()
+
+
+# On the Blobdex page the pet's world is hidden, so its keys browse instead.
+# Returns true when the key was used.
+func _dex_key(e: InputEventKey) -> bool:
+	match e.keycode:
+		KEY_UP, KEY_W:
+			screen.dex_move(-1)
+		KEY_DOWN, KEY_S:
+			screen.dex_move(1)
+		KEY_ESCAPE:
+			screen.toggle_dex()
+		KEY_F, KEY_P, KEY_A, KEY_SPACE:
+			pass   # no feeding a pet you can't see
+		_:
+			return false
+	return true
 
 
 # Debug builds only: F5 = away 1 hour, F6 = away 8 hours, F7 = one day older.

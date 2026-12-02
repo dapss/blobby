@@ -4,7 +4,7 @@
 #
 # Conditions: hour [from, to] (wraps past midnight), weekday (0 = sunday),
 # season, month, night, hunger_below, energy_below, mood_below, mood_above,
-# stage_min, birthday, returning, away_min, after (feed/play/pat/wake/sleep).
+# stage_min, form, birthday, returning, away_min, after (feed/play/pat/wake/sleep).
 # Lines can use {name}, {away}, {day}, {weekday}.
 class_name Remarks
 extends RefCounted
@@ -48,6 +48,15 @@ const LIST := [
 	# anytime
 	{"when": {}, "say": ["blub.", "hi.", "*wobbles*", "what are you doing.", "i am round.", "i'm {name}. hello.", "it's {weekday}, i think."]},
 	{"when": {"stage_min": 2}, "say": ["i've been alive {day} days.", "do you think i'm getting bigger."]},
+
+	# what it grew into
+	{"when": {"form": "pudding"}, "say": ["is it snack time. it's always snack time.", "i jiggle when i walk."]},
+	{"when": {"form": "spiky"}, "say": ["let's run around! i'm fast!", "careful. pointy."]},
+	{"when": {"form": "cuddle"}, "say": ["come closer. closer.", "a pat would be nice. just saying."]},
+	{"when": {"form": "owl"}, "say": ["the night is the best part.", "hoo."]},
+	{"when": {"form": "owl", "night": true}, "say": ["finally. night. our time."]},
+	{"when": {"form": "gloom"}, "say": ["it's fine. everything is fine.", "you could visit more.", "..."]},
+	{"when": {"form": "chonk"}, "say": ["i am round and i am proud.", "the floor creaks for me."]},
 ]
 
 const REFUSALS := {
@@ -118,6 +127,8 @@ static func matches(when: Dictionary, ctx: Dictionary, pet: Pet) -> bool:
 				if pet.mood <= v: return false
 			"stage_min":
 				if pet.stage() < v: return false
+			"form":
+				if pet.form != v: return false
 			"away_min":
 				if float(ctx.get("away", 0.0)) < v * 60.0: return false
 	return true

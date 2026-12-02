@@ -20,6 +20,7 @@ const C_TEXT := Color("e9dfe6")
 const C_EDGE := Color("8a7898")
 const C_STAR := Color("bfb3d6")
 const C_HEART := Color("ff6f9c")
+const C_BLUSH := Color("ff5d73")
 const C_FOOD := Color("f5b971")
 const C_Z := Color("9fb6e8")
 const C_BALL := Color("8fd6b4")
@@ -212,8 +213,14 @@ func _draw() -> void:
 	var color := C_EGG if pet.stage() == 0 else (C_PET_SLEEP if pet.asleep else C_PET)
 	if action == "grow":
 		color = color.lerp(Color.WHITE, 0.5 + 0.5 * sin(time * 30.0))
+	# Cheeks get their own color: rosy when awake, faded when asleep.
+	var blush := C_BLUSH.lerp(color, 0.6) if pet.asleep else C_BLUSH
 	for i in art.size():
-		_text(art[i], top + Vector2(0, i), color)
+		_text(art[i].replace(Forms.BLUSH, " "), top + Vector2(0, i), color)
+		var j: int = art[i].find(Forms.BLUSH)
+		while j >= 0:
+			_text(Forms.BLUSH, top + Vector2(j, i), blush)
+			j = art[i].find(Forms.BLUSH, j + 1)
 
 	for p in parts:
 		_text(p.s, p.pos, p.color * Color(1, 1, 1, clampf(p.life * 2.0, 0.0, 1.0)))

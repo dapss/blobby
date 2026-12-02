@@ -14,17 +14,18 @@ signal changed                         # stats or state changed: redraw the UI
 const AUTOSAVE_SECONDS := 30.0
 const REMARK_MIN := 50.0               # seconds between unprompted remarks
 const REMARK_MAX := 140.0
-const PAT_CARE_COOLDOWN := 30.0        # a pat counts toward evolution at most this often
+const CARE_COOLDOWN := 30.0            # each kind of care counts toward evolution at most this often
 
 var settings := Settings.new()
 var pet := Pet.new()
+var dex := {}                          # Blobdex: form id -> {"by": pet name, "day": age in days}
 var started := false
 
 var _tick_acc := 0.0
 var _save_acc := 0.0
 var _remark_in := 20.0
 var _recent_remarks: Array = []
-var _last_pat_care := -1000.0
+var _last_care := {}                   # action -> unix time it last counted
 
 
 func _ready() -> void:
@@ -38,10 +39,12 @@ func start() -> void:
 	if d.is_empty():
 		pet = Pet.new()
 		pet.born = Clock.now()
-		pet.dex = [pet.form]
+		discover(pet.form)
 		note.emit("An egg! Pat it to help it hatch.")
 	else:
 		pet = Pet.from_dict(d.get("pet", {}))
+		dex = d.get("dex", {})
+		discover(pet.form)
 		var away := Clock.now() - float(d.get("time", Clock.now()))
 		if away > 30.0:
 			_catch_up(away)
@@ -76,24 +79,30 @@ func _notification(what: int) -> void:
 
 
 func save() -> void:
-	SaveFile.write({"pet": pet.to_dict()})
+	SaveFile.write({"pet": pet.to_dict(), "dex": dex})
 
 
 # --- actions (called by the UI) -------------------------------------------
 
 func feed() -> void:
-	_answer(pet.feed(), "feed")
+	var counts := _care_counts("feed")
+	var r := pet.feed(counts)
+	_counted("feed", counts, r)
+	_answer(r, "feed")
 
 
 func play() -> void:
-	_answer(pet.play(), "play")
+	var counts := _care_counts("play")
+	var r := pet.play(counts)
+	_counted("play", counts, r)
+	_answer(r, "play")
 
 
 func pat() -> void:
-	var counts := Clock.now() - _last_pat_care >= PAT_CARE_COOLDOWN
-	if counts:
-		_last_pat_care = Clock.now()
-	_answer(pet.pat(counts), "pat")
+	var counts := _care_counts("pat")
+	var r := pet.pat(counts)
+	_counted("pat", counts, r)
+	_answer(r, "pat")
 
 
 func toggle_sleep() -> void:
@@ -117,6 +126,20 @@ func say(text: String) -> void:
 	said.emit(text)
 
 
+# Adds a form to the Blobdex the first time any pet reaches it.
+func discover(form_id: String) -> void:
+	if not dex.has(form_id):
+		dex[form_id] = {"by": pet.name, "day": pet.age_days(Clock.now())}
+
+
+# The pet as a text block for pasting anywhere; copied to the clipboard.
+func share() -> String:
+	var text := ShareCard.text(pet, dex.size(), Forms.FORMS.size(), Clock.now())
+	DisplayServer.clipboard_set(text)
+	note.emit("copied %s to the clipboard. paste it anywhere." % pet.name)
+	return text
+
+
 # Debug builds only: pretend the player was away, or skip ahead in age.
 func debug_away(secs: float) -> void:
 	pet.born -= secs
@@ -132,6 +155,17 @@ func debug_age(secs: float) -> void:
 
 
 # --- internals ------------------------------------------------------------
+
+# A burst of clicks still feeds and plays, but only one per CARE_COOLDOWN
+# counts toward what it grows into.
+func _care_counts(action: String) -> bool:
+	return Clock.now() - float(_last_care.get(action, -1000.0)) >= CARE_COOLDOWN
+
+
+func _counted(action: String, counts: bool, refusal: String) -> void:
+	if counts and refusal == "":
+		_last_care[action] = Clock.now()
+
 
 # Pet actions return "" when they worked, or a short reason when it refused.
 func _answer(refusal: String, action: String) -> void:
@@ -164,6 +198,7 @@ func _catch_up(away: float) -> void:
 func _on_event(ev: Dictionary, offline: bool) -> void:
 	match ev.e:
 		"grew":
+			discover(ev.form)
 			grew.emit(ev.form)
 			var f: Dictionary = Forms.FORMS[ev.form]
 			note.emit("%s %s!" % [pet.name, f.grow_text])

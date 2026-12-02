@@ -4,16 +4,17 @@
 #   │  hunger ━━━─────    mood ━━━━━━──    energy ━━━━━───    │
 #   │                 (the pet's world: PetView)               │
 #   │              you were away 3h. blobby slept once.        │
-#   ╰─ [F]eed  [P]lay  p[A]t  [S]leep ──────────── [T]op 14:05 ─╯
+#   ╰─ [F]eed  [P]lay  p[A]t  [S]leep  [D]ex ───── [T]op 14:05 ─╯
 #
 # One font, one grid, a few colors. Clickable words light up on hover.
+# [D]ex swaps the pet's world for the Blobdex page, drawn on the same grid.
 extends Control
 
 const PetView = preload("res://scripts/world/pet_view.gd")
 
 const FONT_SIZE := 17
 const PAD := 8.0                 # pixels around the grid
-const MIN_COLS := 50
+const MIN_COLS := 58             # the footer fits without dropping [T]op
 const MIN_ROWS := 15
 
 const C_BG := Color("120e18")
@@ -26,8 +27,19 @@ const C_LOW := Color("ff6b6b")
 const C_HOVER_BG := Color("2a2136")
 
 const STATS := [["hunger", "hunger"], ["mood", "mood"], ["energy", "energy"]]
+const STAGE_NAMES := ["egg", "baby", "young", "grown up"]
+const DEX_LIST_W := 13           # "▸ cuddle blob"
+const C_EGG := Color("f4e3c1")
+const C_BLUSH := Color("ff5d73")
 
-signal action(id: String)        # feed / play / pat / sleep / top
+# Shown on the note line while hovering a footer item.
+const HINTS := {
+	"top": "keep this window on top of other windows · %s",
+	"dex": "the blobdex: every form you've found, and how",
+	"copy": "copy your pet as text, to paste anywhere",
+}
+
+signal action(id: String)        # feed / play / pat / sleep / top / dex / copy
 signal rename_done(text: String)
 
 var font: SystemFont
@@ -41,6 +53,8 @@ var view                         # PetView, placed on the grid's inner area
 var on_top := false
 var editing := false
 var edit_text := ""
+var page := "pet"                # "pet" or "dex"
+var dex_sel := 0                 # selected row on the dex page
 
 var _hits: Array = []            # [{"id", "rect": Rect2i in cells}], rebuilt each draw
 var _hover := ""
@@ -104,6 +118,19 @@ func flash(id: String) -> void:
 	_flash[id] = 0.18
 
 
+func toggle_dex() -> void:
+	page = "pet" if page == "dex" else "dex"
+	view.visible = page == "pet"
+	if page == "dex":
+		dex_sel = maxi(Forms.ids().find(Game.pet.form), 0)
+	queue_redraw()
+
+
+func dex_move(step: int) -> void:
+	dex_sel = posmod(dex_sel + step, Forms.ids().size())
+	queue_redraw()
+
+
 func _layout() -> void:
 	cols = maxi(int((size.x - PAD * 2.0) / cell.x), MIN_COLS)
 	rows = maxi(int((size.y - PAD * 2.0) / cell.y), MIN_ROWS)
@@ -134,7 +161,10 @@ func _draw() -> void:
 		return
 	var pet: Pet = Game.pet
 	_draw_header(pet)
-	_draw_stats(pet)
+	if page == "dex":
+		_draw_dex(pet)
+	else:
+		_draw_stats(pet)
 	for r in range(1, rows - 1):
 		_put(0, r, "│", C_FRAME)
 		_put(cols - 1, r, "│", C_FRAME)
@@ -190,9 +220,11 @@ func _draw_stats(pet: Pet) -> void:
 
 
 func _draw_note() -> void:
-	# Hovering [T]op explains it on the note line (and wins over a note).
-	if _hover == "top":
-		var hint := "keep this window on top of other windows · %s" % ("on" if on_top else "off")
+	# Hovering a footer item explains it on the note line (and wins over a note).
+	if HINTS.has(_hover):
+		var hint: String = HINTS[_hover]
+		if _hover == "top":
+			hint = hint % ("on" if on_top else "off")
 		_put((cols - hint.length()) / 2, rows - 2, hint, C_TEXT)
 		return
 	if _note_left <= 0.0 or _note == "":
@@ -209,11 +241,17 @@ func _draw_footer(pet: Pet) -> void:
 		["play", "[P]lay", not egg and not pet.asleep],
 		["pat", "p[A]t", true],
 		["sleep", "[W]ake" if pet.asleep else "[S]leep", not egg],
+		["dex", "[D]ex", true],
 	]
+	if page == "dex":
+		items = [["dex", "[D]ex", true], ["copy", "[C]opy card", true]]
 	_put(0, rows - 1, "╰─ ", C_FRAME)
 	var x := 3
 	for it in items:
-		x = _draw_item(x, it[0], it[1], it[2], false) + 2
+		x = _draw_item(x, it[0], it[1], it[2], it[0] == "dex" and page == "dex") + 2
+	if page == "dex":
+		_put(x - 1, rows - 1, " ↑↓ browse ", C_FAINT)
+		x += 11 + 1
 	# Right side: always-on-top toggle and the clock (its colon blinks).
 	var t := Clock.at(Clock.now())
 	var clock := "%02d%s%02d" % [t.hour, ":" if fmod(_time, 2.0) < 1.0 else " ", t.minute]
@@ -255,13 +293,104 @@ func _draw_item(x: int, id: String, label: String, enabled: bool, lit: bool) -> 
 
 
 func _mood_word(pet: Pet) -> String:
-	match pet.face():
-		"sleep": return "asleep"
-		"grumpy": return "grumpy"
-		"sleepy": return "sleepy"
-		"sad": return "sad"
-		"happy": return "happy"
-	return "ok"
+	return ShareCard.MOODS.get(pet.face(), "ok")
+
+
+# --- blobdex page ---------------------------------------------------------------
+#
+#   │            blobdex · 5 of 10 found              │
+#   │▸ egg           │                                │
+#   │  baby blob     │          /\/\/\/\              │
+#   │  spiky         │         <  ^  ^  >             │
+#   │  ???           │          \  ww  /              │
+#   │  ...           │           \/\/\/               │
+#   │                │                                │
+#   │                │        spiky · young           │
+#   │                │  mostly played with as a baby  │
+#
+# Forms you haven't found show as ??? with a dotted silhouette and a hint.
+
+func _draw_dex(pet: Pet) -> void:
+	var ids := Forms.ids()
+	var dex: Dictionary = Game.dex
+	var title := "blobdex · %d of %d found" % [dex.size(), ids.size()]
+	_put((cols - title.length()) / 2, 1, title, C_DIM)
+	var top := 2
+	var bottom := rows - 3                       # last row the page may use
+	# The list on the left.
+	for i in ids.size():
+		var r := top + i
+		if r > bottom:
+			break
+		var id: String = ids[i]
+		var found := dex.has(id)
+		var rect := Rect2i(1, r, DEX_LIST_W + 1, 1)
+		_hit("dex:%d" % i, rect)
+		if i == dex_sel or _hover == "dex:%d" % i:
+			_fill(rect, C_HOVER_BG)
+		if i == dex_sel:
+			_put(1, r, "▸", C_ACCENT)
+		var c := C_FAINT
+		if id == pet.form:
+			c = C_ACCENT
+		elif found:
+			c = C_TEXT
+		_put(3, r, Forms.FORMS[id].title if found else "???", c)
+	var div := DEX_LIST_W + 3
+	for r in range(top, bottom + 1):
+		_put(div, r, "│", C_FAINT)
+	# The selected form on the right.
+	var sel: String = ids[clampi(dex_sel, 0, ids.size() - 1)]
+	var f: Dictionary = Forms.FORMS[sel]
+	var got := dex.has(sel)
+	var x0 := div + 2
+	var w := cols - 2 - x0
+	var art := Forms.render(sel, "idle" if sel == "egg" else "happy") if got else Forms.silhouette(sel)
+	var lines: Array = []                        # [text, color]
+	lines.append(["%s · %s" % [f.title if got else "???", STAGE_NAMES[f.stage]], C_TEXT if got else C_DIM])
+	var about: String = f.how if got else (f.hint if f.hint != "" else "?")
+	for l in _wrap(about, w):
+		lines.append([l, C_DIM])
+	if got:
+		var e: Dictionary = dex[sel]
+		lines.append(["first: %s, day %d" % [e.get("by", "?"), int(e.get("day", 1))], C_FAINT])
+	var height := art.size() + 1 + lines.size()
+	var y := top + maxi((bottom - top + 1 - height) / 2, 0)
+	var art_c := C_FAINT
+	if got:
+		art_c = C_EGG if sel == "egg" else C_ACCENT
+	var ax := x0 + maxi((w - art[0].length()) / 2, 0)
+	for l in art:
+		if y > bottom:
+			return
+		_put(ax, y, l.replace(Forms.BLUSH, " "), art_c)
+		if got:
+			var j := l.find(Forms.BLUSH)
+			while j >= 0:
+				_put(ax + j, y, Forms.BLUSH, C_BLUSH)
+				j = l.find(Forms.BLUSH, j + 1)
+		y += 1
+	y += 1
+	for l in lines:
+		if y > bottom:
+			return
+		var s: String = l[0]
+		_put(x0 + maxi((w - s.length()) / 2, 0), y, s, l[1])
+		y += 1
+
+
+func _wrap(s: String, width: int) -> PackedStringArray:
+	var out := PackedStringArray()
+	var line := ""
+	for word in s.split(" "):
+		if line != "" and line.length() + 1 + word.length() > width:
+			out.append(line)
+			line = word
+		else:
+			line = word if line == "" else line + " " + word
+	if line != "":
+		out.append(line)
+	return out
 
 
 # --- grid helpers -------------------------------------------------------------
@@ -310,6 +439,8 @@ func _gui_input(e: InputEvent) -> void:
 		if id == "name":
 			if not editing:
 				start_edit(Game.pet.name)
+		elif id.begins_with("dex:"):
+			dex_sel = int(id.get_slice(":", 1))
 		elif id != "":
 			flash(id)
 			action.emit(id)

@@ -24,7 +24,6 @@ var energy := 80.0
 var asleep := false
 var tucked := false              # put to bed by the player (sleeps until full)
 var care := {}                   # evolution input, reset at each stage-up
-var dex: Array = []              # every form it has been
 
 
 func _init() -> void:
@@ -118,7 +117,9 @@ func tick(dt: float, now_t: Dictionary, offline: bool) -> Array:
 
 # --- actions: return "" when done, or why it refused ----------------------
 
-func feed() -> String:
+# `counts`: whether the action goes toward evolution. Game rate-limits it so
+# a burst of clicks can't decide a whole stage.
+func feed(counts := true) -> String:
 	if stage() == 0:
 		return "egg"
 	if asleep:
@@ -127,11 +128,12 @@ func feed() -> String:
 		return "full"
 	hunger = minf(hunger + 25.0, 100.0)
 	mood = minf(mood + 3.0, 100.0)
-	care.fed += 1
+	if counts:
+		care.fed += 1
 	return ""
 
 
-func play() -> String:
+func play(counts := true) -> String:
 	if stage() == 0:
 		return "egg"
 	if asleep:
@@ -143,12 +145,12 @@ func play() -> String:
 	mood = minf(mood + 15.0, 100.0)
 	energy = maxf(energy - 6.0, 0.0)
 	hunger = maxf(hunger - 3.0, 0.0)
-	care.played += 1
+	if counts:
+		care.played += 1
 	return ""
 
 
-# `counts`: whether this pat goes toward evolution (rate-limited by Game).
-func pat(counts: bool) -> String:
+func pat(counts := true) -> String:
 	if stage() == 0:
 		hatch_bonus = minf(hatch_bonus + 5.0, Evolution.HATCH_AT * 0.5)
 		return ""
@@ -185,7 +187,7 @@ func to_dict() -> Dictionary:
 	return {
 		"name": name, "form": form, "born": born, "hatch_bonus": hatch_bonus,
 		"hunger": hunger, "mood": mood, "energy": energy,
-		"asleep": asleep, "tucked": tucked, "care": care, "dex": dex,
+		"asleep": asleep, "tucked": tucked, "care": care,
 	}
 
 
@@ -205,5 +207,4 @@ static func from_dict(d: Dictionary) -> Pet:
 	var c: Dictionary = d.get("care", {})
 	for k in p.care:
 		p.care[k] = c.get(k, p.care[k])
-	p.dex = d.get("dex", [p.form])
 	return p
